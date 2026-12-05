@@ -1,84 +1,211 @@
 name: 'Indieprise Run'
-description: 'Scan repos for migration opportunities or execute migrations with PR output'
+description: 'Zero-install CI action for Migrataur (migration & CVE scanning, automated migration PRs) and PRExplainer (PR code reviews)'
+
 inputs:
   mode:
-    description: 'scan or migrate'
+    description: 'Action mode: scan | cve | migrate | review'
     required: false
     default: 'scan'
-  gh-token:
-    description: 'GitHub token with access to download tool binaries from private repos'
+  project-dir:
+    description: 'Path to project root (defaults to GITHUB_WORKSPACE)'
     required: false
     default: ''
-  runtime-key:
-    description: 'Runtime authentication key for model access'
-    required: false
-    default: ''
-  runtime-origin:
-    description: 'Runtime configuration origin'
+  api-key:
+    description: 'Indieprise API key (ipk_...) from https://indieprise.com/settings/api-keys. Also reads INDIEPRISE_API_KEY or INDIEPRISE_CONFIG_KEY env.'
     required: false
     default: ''
   llm-key:
-    description: 'LLM API key (Anthropic, OpenAI, Gemini, or OpenRouter). Provider auto-detected from key prefix.'
+    description: 'Optional LLM API key (Anthropic, OpenAI, Gemini, or OpenRouter). Provider auto-detected from key prefix. Not required for scan, cve, or mechanical migrations.'
     required: false
     default: ''
+  model:
+    description: 'Optional LLM model override (e.g. claude-sonnet-4-5, gpt-5.4, gemini-2.5-flash)'
+    required: false
+    default: ''
+  migrataur-version:
+    description: 'Migrataur release version to install from R2 (default: latest)'
+    required: false
+    default: 'latest'
+  prexplainer-version:
+    description: 'PRExplainer release version to install from R2 (default: latest)'
+    required: false
+    default: 'latest'
+  min-severity:
+    description: 'Minimum CVE severity (critical | high | medium | low)'
+    required: false
+    default: 'medium'
+  fail-on-cve:
+    description: 'Fail the step if CVEs at or above min-severity are found (scan/cve modes)'
+    required: false
+    default: 'false'
+  cve-only:
+    description: 'In migrate mode, run only CVE fix hops (skip framework upgrades)'
+    required: false
+    default: 'false'
+  mechanical:
+    description: 'In migrate mode, run only deterministic Tier 1 transforms (zero LLM cost). Auto-enabled when no LLM key is provided.'
+    required: false
+    default: 'false'
+  skill:
+    description: 'In migrate mode, force a specific migration skill (e.g. vite-7-to-8)'
+    required: false
+    default: ''
+  max-cost:
+    description: 'Optional maximum LLM cost in USD for Tier 3 migration steps'
+    required: false
+    default: ''
+  output-mode:
+    description: 'In migrate mode: pr | patch | report-only | patch-and-pr'
+    required: false
+    default: 'pr'
+  allow-public-pr:
+    description: 'Allow migrate mode to open PRs on public repositories (default: false for safety)'
+    required: false
+    default: 'false'
+  review-range:
+    description: 'In review mode, git commit range (e.g. origin/main..HEAD). Auto-detected on pull_request events.'
+    required: false
+    default: ''
+  review-level:
+    description: 'In review mode, finding severity level: critical | medium | all'
+    required: false
+    default: 'medium'
+  comment-pr:
+    description: 'Post or update a summary comment on pull requests (review/scan/cve modes)'
+    required: false
+    default: 'false'
+  # Legacy compatibility inputs
+  gh-token:
+    description: 'Optional GitHub token for PR creation or comments (defaults to github.token)'
+    required: false
+    default: ''
+  runtime-key:
+    description: 'Legacy input kept for backwards compatibility'
+    required: false
+    default: ''
+  runtime-origin:
+    description: 'Optional custom Indieprise API/server origin URL'
+    required: false
+    default: ''
+
+outputs:
+  report-dir:
+    description: 'Directory containing generated reports (.migrataur or .prexplainer)'
+    value: ${{ steps.run.outputs.report_dir }}
+  cve-count:
+    description: 'Number of CVE findings detected in scan or cve mode'
+    value: ${{ steps.run.outputs.cve_count }}
+  migrataur-version:
+    description: 'Resolved Migrataur version used'
+    value: ${{ steps.resolve.outputs.migrataur_version }}
+  prexplainer-version:
+    description: 'Resolved PRExplainer version used'
+    value: ${{ steps.resolve.outputs.prexplainer_version }}
 
 runs:
   using: 'composite'
   steps:
+    - name: Resolve release versions
+      id: resolve
+      shell: bash
+      run: |
+        set -euo pipefail
+        R2_URL=$(jq -r '.r2_url' "${{ github.action_path }}/versions.json")
+        MODE="${{ inputs.mode }}"
+        ARCH_RAW=$(uname -m)
+        case "$ARCH_RAW" in
+          x86_64|amd64) PLATFORM="linux-amd64" ;;
+          aarch64|arm64) PLATFORM="linux-arm64" ;;
+          *) echo "::error::Unsupported runner architecture: $ARCH_RAW"; exit 1 ;;
+        esac
+
+        resolve_ver() {
+          local tool="$1" req="$2"
+          if [ "$req" = "latest" ] || [ -z "$req" ]; then
+            curl -fsSL "${R2_URL}/${tool}/latest.txt" | tr -d '[:space:]'
+          else
+            echo "$req"
+          fi
+        }
+
+        MIG_VER="none"
+        PREX_VER="none"
+        case "$MODE" in
+          review)
+            PREX_VER=$(resolve_ver prexplainer "${{ inputs.prexplainer-version }}")
+            ;;
+          *)
+            MIG_VER=$(resolve_ver migrataur "${{ inputs.migrataur-version }}")
+            ;;
+        esac
+
+        echo "r2_url=${R2_URL}" >> "$GITHUB_OUTPUT"
+        echo "platform=${PLATFORM}" >> "$GITHUB_OUTPUT"
+        echo "migrataur_version=${MIG_VER}" >> "$GITHUB_OUTPUT"
+        echo "prexplainer_version=${PREX_VER}" >> "$GITHUB_OUTPUT"
+        echo "cache_key=indieprise-r2-${PLATFORM}-mig-${MIG_VER}-prex-${PREX_VER}" >> "$GITHUB_OUTPUT"
+        echo "Resolved: platform=${PLATFORM} migrataur=${MIG_VER} prexplainer=${PREX_VER}"
+
     - name: Cache Indieprise binaries
       uses: actions/cache@v4
       with:
         path: ~/.indieprise/bin
-        key: indieprise-bins-v0.1.9-bot
+        key: ${{ steps.resolve.outputs.cache_key }}
 
-    - name: Cache Ollama
-      uses: actions/cache@v4
-      with:
-        path: /usr/local/bin/ollama
-        key: ollama-bin-${{ runner.os }}
-
-    - name: Cache npm
-      uses: actions/cache@v4
-      with:
-        path: ~/.npm
-        key: pi-npm-${{ runner.os }}
-
-    - name: Bootstrap
+    - name: Bootstrap binaries & LLM provider
       shell: bash
       run: ${{ github.action_path }}/scripts/bootstrap.sh
       env:
-        GH_TOKEN: ${{ inputs.gh-token || github.token }}
-        INDIEPRISE_RUNTIME_KEY: ${{ inputs.runtime-key }}
+        INDIEPRISE_MODE: ${{ inputs.mode }}
+        INDIEPRISE_R2_URL: ${{ steps.resolve.outputs.r2_url }}
+        INDIEPRISE_PLATFORM: ${{ steps.resolve.outputs.platform }}
+        MIGRATAUR_VERSION: ${{ steps.resolve.outputs.migrataur_version }}
+        PREXPLAINER_VERSION: ${{ steps.resolve.outputs.prexplainer_version }}
         INDIEPRISE_LLM_KEY: ${{ inputs.llm-key }}
+        INDIEPRISE_MODEL: ${{ inputs.model }}
 
-    - name: Pull config
+    - name: Configure Indieprise credentials
       shell: bash
       run: ${{ github.action_path }}/scripts/pull-config.sh
       env:
+        INDIEPRISE_API_KEY_INPUT: ${{ inputs.api-key }}
         INDIEPRISE_RUNTIME_ORIGIN: ${{ inputs.runtime-origin }}
 
-    - name: Run migrataur
+    - name: Run Indieprise (${{ inputs.mode }})
+      id: run
       shell: bash
-      run: ${{ github.action_path }}/scripts/run-migrataur.sh ${{ inputs.mode }}
+      run: ${{ github.action_path }}/scripts/run-migrataur.sh "${{ inputs.mode }}"
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.gh-token || github.token }}
+        INDIEPRISE_PROJECT_DIR: ${{ inputs.project-dir }}
         INDIEPRISE_LLM_KEY: ${{ inputs.llm-key }}
+        INDIEPRISE_MODEL: ${{ inputs.model }}
+        INDIEPRISE_MIN_SEVERITY: ${{ inputs.min-severity }}
+        INDIEPRISE_FAIL_ON_CVE: ${{ inputs.fail-on-cve }}
+        INDIEPRISE_CVE_ONLY: ${{ inputs.cve-only }}
+        INDIEPRISE_MECHANICAL: ${{ inputs.mechanical }}
+        INDIEPRISE_SKILL: ${{ inputs.skill }}
+        INDIEPRISE_MAX_COST: ${{ inputs.max-cost }}
+        INDIEPRISE_OUTPUT_MODE: ${{ inputs.output-mode }}
+        INDIEPRISE_ALLOW_PUBLIC_PR: ${{ inputs.allow-public-pr }}
+        INDIEPRISE_REVIEW_RANGE: ${{ inputs.review-range }}
+        INDIEPRISE_REVIEW_LEVEL: ${{ inputs.review-level }}
+        INDIEPRISE_COMMENT_PR: ${{ inputs.comment-pr }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
 
-    - name: Upload scan report
-      if: inputs.mode == 'scan'
+    - name: Upload Indieprise reports
+      if: always() && steps.run.outputs.report_dir != ''
       uses: actions/upload-artifact@v4
       with:
-        name: indieprise-scan-report
-        path: |
-          .migrataur/scan-report.json
-          .migrataur/scan-report.md
-          .migrataur/plan-review-response.txt
-          .migrataur/migration-plan.json
+        name: indieprise-${{ inputs.mode }}-report
+        path: ${{ steps.run.outputs.report_dir }}
         retention-days: 90
-        if-no-files-found: warn
+        if-no-files-found: ignore
 
-    - name: Upload bootstrap logs (crash diagnostics)
-      if: always()
+    - name: Upload diagnostic logs
+      if: failure()
       uses: actions/upload-artifact@v4
       with:
         name: indieprise-logs

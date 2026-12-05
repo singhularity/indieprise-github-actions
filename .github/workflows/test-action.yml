@@ -4,16 +4,16 @@ on:
     inputs:
       mode:
         type: choice
-        options: [scan, migrate]
+        options: [scan, cve, migrate, review]
         default: scan
 
 jobs:
-  test-bootstrap:
+  test-action:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create test project
+      - name: Create sample Node project
         run: |
           mkdir -p test-project
           cat > test-project/package.json << 'EOF'
@@ -21,17 +21,23 @@ jobs:
             "name": "test-project",
             "version": "1.0.0",
             "dependencies": {
-              "express": "^4.17.0"
+              "express": "4.17.1",
+              "lodash": "4.17.15"
             }
           }
           EOF
 
       - name: Run Indieprise action
+        id: indieprise
         uses: ./run
         with:
           mode: ${{ github.event.inputs.mode || 'scan' }}
-          gh-token: ${{ secrets.INDIEPRISE_GH_PAT }}
-          runtime-key: ${{ secrets.INDIEPRISE_RUNTIME_KEY }}
-        env:
-          INDIEPRISE_CONFIG_KEY: ${{ secrets.INDIEPRISE_CONFIG_KEY }}
-          GITHUB_WORKSPACE: ${{ github.workspace }}/test-project
+          project-dir: ${{ github.workspace }}/test-project
+          api-key: ${{ secrets.INDIEPRISE_API_KEY || secrets.INDIEPRISE_CONFIG_KEY }}
+          output-mode: report-only
+
+      - name: Check outputs
+        run: |
+          echo "migrataur_version=${{ steps.indieprise.outputs.migrataur-version }}"
+          echo "cve_count=${{ steps.indieprise.outputs.cve-count }}"
+          echo "report_dir=${{ steps.indieprise.outputs.report-dir }}"

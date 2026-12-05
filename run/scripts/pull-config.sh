@@ -1,49 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ── Config key ────────────────────────────────────────────────────────────────
-echo "::group::Pull Indieprise config"
+echo "::group::Configure Indieprise credentials"
 
-if [ -z "${INDIEPRISE_CONFIG_KEY:-}" ]; then
-  echo "::warning::INDIEPRISE_CONFIG_KEY is not set. Scan will be limited to language version detection only. Set the INDIEPRISE_CONFIG_KEY secret to enable full migration pattern scanning."
+# Resolve API key from action input, standard env var, or legacy INDIEPRISE_CONFIG_KEY.
+API_KEY="${INDIEPRISE_API_KEY_INPUT:-${INDIEPRISE_API_KEY:-${INDIEPRISE_CONFIG_KEY:-}}}"
+
+if [ -n "$API_KEY" ]; then
+  echo "::add-mask::${API_KEY}"
+  echo "INDIEPRISE_API_KEY=${API_KEY}" >> "$GITHUB_ENV"
+  echo "MIGRATAUR_INTERNAL_TOKEN=${API_KEY}" >> "$GITHUB_ENV"
+  echo "Indieprise API key configured."
 else
-  echo "INDIEPRISE_CONFIG_KEY is present — exporting to migrataur env vars"
-  echo "MIGRATAUR_INTERNAL_TOKEN=${INDIEPRISE_CONFIG_KEY}" >> "$GITHUB_ENV"
-  echo "INDIEPRISE_API_KEY=${INDIEPRISE_CONFIG_KEY}" >> "$GITHUB_ENV"
-  if [ -n "${INDIEPRISE_RUNTIME_ORIGIN:-}" ]; then
-    echo "MIGRATAUR_SERVER_URL=${INDIEPRISE_RUNTIME_ORIGIN}" >> "$GITHUB_ENV"
-  fi
+  echo "::warning::No INDIEPRISE_API_KEY set. Get a key at https://indieprise.com/settings/api-keys and pass it via 'api-key' input or INDIEPRISE_API_KEY secret."
+fi
+
+if [ -n "${INDIEPRISE_RUNTIME_ORIGIN:-}" ]; then
+  echo "MIGRATAUR_SERVER_URL=${INDIEPRISE_RUNTIME_ORIGIN}" >> "$GITHUB_ENV"
+  echo "Custom runtime origin configured."
 fi
 
 echo "::endgroup::"
 
-# ── SSH key ───────────────────────────────────────────────────────────────────
-echo "::group::Configure SSH access"
-
+# ── Optional SSH key for private repo/dependency access ──────────────────────
 if [ -n "${INDIEPRISE_SSH_KEY:-}" ]; then
-  echo "INDIEPRISE_SSH_KEY is present — writing to ~/.ssh/id_indieprise"
+  echo "::group::Configure SSH access"
   mkdir -p "${HOME}/.ssh"
   chmod 700 "${HOME}/.ssh"
 
   printf '%s\n' "$INDIEPRISE_SSH_KEY" > "${HOME}/.ssh/id_indieprise"
   chmod 600 "${HOME}/.ssh/id_indieprise"
 
-  # Register the key with ssh-agent if running, otherwise add to ssh config
   if ssh-add -l &>/dev/null 2>&1; then
     ssh-add "${HOME}/.ssh/id_indieprise" || true
   fi
 
-  # Add to SSH config so migrataur's git operations pick it up automatically
-  cat >> "${HOME}/.ssh/config" <<EOF
+  cat >> "${HOME}/.ssh/config" <<'EOF'
 
 Host *
   IdentityFile ~/.ssh/id_indieprise
   StrictHostKeyChecking accept-new
 EOF
 
-  echo "SSH key configured"
-else
-  echo "INDIEPRISE_SSH_KEY not set — migrataur will resolve keys from runtime"
+  echo "SSH key configured."
+  echo "::endgroup::"
 fi
-
-echo "::endgroup::"

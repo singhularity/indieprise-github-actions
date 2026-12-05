@@ -1,8 +1,9 @@
 {
+  "r2_url": "https://pub-6960894e747c4eacaf9e78494e0c9286.r2.dev",
   "migrataur": {
-    "version": "v0.1.9-bot",
-    "repo": "singhularity/Migrataur",
-    "binary": "migrataur-linux-amd64"
+    "version": "latest"
   },
-  "prexplainer": null
+  "prexplainer": {
+    "version": "latest"
+  }
 }
