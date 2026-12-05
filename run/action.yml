@@ -201,7 +201,16 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: indieprise-${{ inputs.mode }}-report
-        path: ${{ steps.run.outputs.report_dir }}
+        path: |
+          ${{ steps.run.outputs.report_dir }}/cve-report.json
+          ${{ steps.run.outputs.report_dir }}/cve-report.md
+          ${{ steps.run.outputs.report_dir }}/scan.json
+          ${{ steps.run.outputs.report_dir }}/summary.md
+          ${{ steps.run.outputs.report_dir }}/scan-report.json
+          ${{ steps.run.outputs.report_dir }}/scan-report.md
+          ${{ steps.run.outputs.report_dir }}/migration-plan.json
+          ${{ steps.run.outputs.report_dir }}/migration-report.md
+          ${{ steps.run.outputs.report_dir }}/review.md
         retention-days: 90
         if-no-files-found: ignore
 
