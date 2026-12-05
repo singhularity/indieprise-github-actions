@@ -4,8 +4,8 @@ on:
     inputs:
       mode:
         type: choice
-        options: [scan, cve, migrate, review]
-        default: scan
+        options: [cve, scan, migrate, review]
+        default: cve
 
 jobs:
   test-action:
@@ -31,7 +31,7 @@ jobs:
         id: indieprise
         uses: ./run
         with:
-          mode: ${{ github.event.inputs.mode || 'scan' }}
+          mode: ${{ github.event.inputs.mode || 'cve' }}
           project-dir: ${{ github.workspace }}/test-project
           api-key: ${{ secrets.INDIEPRISE_API_KEY || secrets.INDIEPRISE_CONFIG_KEY }}
           output-mode: report-only
@@ -41,3 +41,7 @@ jobs:
           echo "migrataur_version=${{ steps.indieprise.outputs.migrataur-version }}"
           echo "cve_count=${{ steps.indieprise.outputs.cve-count }}"
           echo "report_dir=${{ steps.indieprise.outputs.report-dir }}"
+          if [ "${{ github.event.inputs.mode || 'cve' }}" = "cve" ] && [ "${{ steps.indieprise.outputs.cve-count }}" -lt 1 ]; then
+            echo "::error::Expected CVE findings on vulnerable express/lodash fixture"
+            exit 1
+          fi

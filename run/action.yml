@@ -168,6 +168,7 @@ runs:
       shell: bash
       run: ${{ github.action_path }}/scripts/pull-config.sh
       env:
+        INDIEPRISE_MODE: ${{ inputs.mode }}
         INDIEPRISE_API_KEY_INPUT: ${{ inputs.api-key }}
         INDIEPRISE_RUNTIME_ORIGIN: ${{ inputs.runtime-origin }}
 

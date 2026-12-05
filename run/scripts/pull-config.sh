@@ -11,6 +11,8 @@ if [ -n "$API_KEY" ]; then
   echo "INDIEPRISE_API_KEY=${API_KEY}" >> "$GITHUB_ENV"
   echo "MIGRATAUR_INTERNAL_TOKEN=${API_KEY}" >> "$GITHUB_ENV"
   echo "Indieprise API key configured."
+elif [ "${INDIEPRISE_MODE:-scan}" = "cve" ]; then
+  echo "Running in zero-auth CVE mode (no INDIEPRISE_API_KEY required)."
 else
   echo "::warning::No INDIEPRISE_API_KEY set. Get a key at https://indieprise.com/settings/api-keys and pass it via 'api-key' input or INDIEPRISE_API_KEY secret."
 fi

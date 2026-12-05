@@ -79,6 +79,10 @@ render_cve_summary() {
       echo "No vulnerabilities found at or above \`${MIN_SEVERITY}\` severity."
       echo ""
     fi
+    if [ -z "${INDIEPRISE_API_KEY:-}" ]; then
+      echo "> **Auto-fix these CVEs & unlock 191 migration skills:** add \`INDIEPRISE_API_KEY\` from [indieprise.com/settings/api-keys](https://indieprise.com/settings/api-keys) and switch to \`mode: migrate\`."
+      echo ""
+    fi
   } > "$out_md"
 }
 
@@ -126,8 +130,7 @@ require_api_key() {
 
 case "$MODE" in
   cve)
-    require_api_key
-    echo "::group::Run migrataur cve-scan"
+    echo "::group::Run migrataur cve-scan (zero-auth)"
     REPORT_DIR="${TARGET_DIR}/.migrataur"
     mkdir -p "$REPORT_DIR"
     CVE_JSON="${REPORT_DIR}/cve-report.json"

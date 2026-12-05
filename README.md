@@ -14,9 +14,33 @@ Zero-install GitHub Actions composite action for the **Indieprise** suite — ru
 
 ## Quick Start
 
-Create an API key at [indieprise.com/settings/api-keys](https://indieprise.com/settings/api-keys) and save it as the `INDIEPRISE_API_KEY` repository secret.
+### 1. Instant CVE Gate — **zero install, zero signup, zero secrets**
 
-### 1. Weekly migration & CVE scan
+Drop this into `.github/workflows/cve-gate.yml` on any repo and get OSV.dev CVE tables on every PR in seconds:
+
+```yaml
+name: CVE Gate
+on: [pull_request]
+
+jobs:
+  cve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: singhularity/indieprise-github-actions/run@main
+        with:
+          mode: cve
+          min-severity: high
+          fail-on-cve: true
+          comment-pr: true
+```
+
+To unlock **full migration scanning (`mode: scan`), automated fix PRs (`mode: migrate`), and PRExplainer PR reviews (`mode: review`)**, create an API key at [indieprise.com/settings/api-keys](https://indieprise.com/settings/api-keys) and save it as the `INDIEPRISE_API_KEY` repository secret.
+
+### 2. Weekly migration & CVE scan
 
 ```yaml
 name: Indieprise Scan
@@ -34,29 +58,6 @@ jobs:
         with:
           mode: scan
           api-key: ${{ secrets.INDIEPRISE_API_KEY }}
-```
-
-### 2. PR CVE gate (fail PR on high/critical CVEs)
-
-```yaml
-name: CVE Gate
-on: [pull_request]
-
-jobs:
-  cve:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: singhularity/indieprise-github-actions/run@main
-        with:
-          mode: cve
-          api-key: ${{ secrets.INDIEPRISE_API_KEY }}
-          min-severity: high
-          fail-on-cve: true
-          comment-pr: true
 ```
 
 ### 3. Automated migration PR (zero-LLM mechanical or full Tier 1–3)
